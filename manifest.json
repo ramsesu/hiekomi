@@ -1,0 +1,14 @@
+{
+  "name": "夜の冷え込みアラート",
+  "short_name": "冷え込み",
+  "description": "今夜22時〜明朝5時の予報気温が設定以下なら通知します",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0d1b26",
+  "theme_color": "#0d1b26",
+  "lang": "ja",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

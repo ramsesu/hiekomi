@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>夜の冷え込みアラート</title>
+<meta name="theme-color" content="#0d1b26">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&family=Inter+Tight:wght@300;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 静かで実用的。夜空の下の温度計。
+   IDEA: 夜22時〜朝5時の「夜間の温度帯」を一枚の札で見せる。
+   PICTURE: 大きな最低気温＋8本の時間別バー。しきい値の線。
+   COLOUR/TYPE: 深い夜色の地、霜の白、氷の青を警告色に。Zen Kaku Gothic New＋Inter Tight。
+   LAYOUT: 結果カード → 時間別バー → 設定。1カラム、最大720px。 */
+:root{color-scheme:dark;--bg:#0d1b26;--card:#132736;--line:#24425a;--ink:#eef6fb;--mute:#9db4c4;--ice:#8fdcff;--ok:#e8eef2}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:720px;margin:0 auto;padding:clamp(20px,4vw,48px) max(5vw,16px)}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.1;margin:0 0 6px;text-wrap:balance}
+.sub{color:var(--mute);margin:0 0 24px}
+button,input{font:inherit;font-size:16px}
+button{min-height:44px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:#1a3447;color:var(--ink);cursor:pointer}
+button.pri{background:var(--ice);color:#06222f;border-color:var(--ice);font-weight:700}
+button:focus-visible,input:focus-visible{outline:3px solid var(--ice);outline-offset:2px}
+.num{font-family:"Inter Tight",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>夜の冷え込みアラート</h1>
+<p class="sub">今夜22時〜明朝5時の予報気温が設定以下になりそうなら通知します。</p>
+
+<style>
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(18px,4vw,32px);position:relative;overflow:hidden}
+.card.cold{border-color:var(--ice);box-shadow:0 0 0 1px var(--ice) inset}
+.where{color:var(--mute);font-size:14px;margin:0}
+.big{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:6px 0 4px}
+.big .t{font-size:clamp(56px,16vw,96px);font-weight:300;line-height:1}
+.big .u{font-size:22px;color:var(--mute)}
+.verdict{font-size:20px;font-weight:700;margin:0}
+.cold .verdict{color:var(--ice)}
+.moon{position:absolute;right:-20px;top:-20px;width:140px;opacity:.5;pointer-events:none}
+.bars{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;align-items:end;height:180px;margin-top:22px;position:relative}
+.bar{display:flex;flex-direction:column;align-items:center;justify-content:end;height:100%}
+.bar i{display:block;width:100%;max-width:40px;border-radius:8px 8px 3px 3px;background:#3a5a70;transition:height .6s}
+.bar.c i{background:var(--ice)}
+.bar b{font-size:13px;font-weight:600;margin-bottom:4px;white-space:nowrap}
+.hrs{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:6px;text-align:center;color:var(--mute);font-size:13px;margin-top:6px}
+.thl{position:absolute;left:0;right:0;border-top:2px dashed var(--ice);opacity:.7}
+.thl span{position:absolute;right:0;top:-22px;font-size:13px;color:var(--ice);background:var(--card);padding:0 4px}
+.msg{color:var(--mute);margin:12px 0 0;font-size:14px}
+.err{color:#ffb4b4}
+</style>
+<section class="card" id="card" aria-live="polite">
+  <svg class="moon" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="g" cx=".4" cy=".4"><stop offset="0" stop-color="#fffbe8"/><stop offset="1" stop-color="#c9d9e6"/></radialGradient></defs><path d="M62 12a40 40 0 1 0 26 58A32 32 0 0 1 62 12z" fill="url(#g)"/></svg>
+  <p class="where" id="where">場所を設定してください</p>
+  <div class="big"><span class="t num" id="tmin">--</span><span class="u">℃ 今夜の最低</span></div>
+  <p class="verdict" id="verdict">下の設定から場所を選ぶと予報を表示します</p>
+  <div class="bars" id="bars"></div>
+  <div class="hrs" id="hrs"></div>
+  <p class="msg" id="msg"></p>
+</section>
+
+<style>
+.set{margin-top:28px;display:grid;gap:22px}
+.set h2{font-size:18px;margin:0 0 8px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row input[type=search]{flex:1 1 200px;min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:#0a1620;color:var(--ink)}
+.res{display:grid;gap:6px;margin-top:8px}
+.res button{text-align:left;width:100%}
+.res small{color:var(--mute)}
+.th{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.th input{width:90px;min-height:44px;padding:0 12px;border-radius:12px;border:1px solid var(--line);background:#0a1620;color:var(--ink);text-align:right}
+.note{color:var(--mute);font-size:14px;margin:6px 0 0}
+footer{margin-top:36px;color:var(--mute);font-size:13px;border-top:1px solid var(--line);padding-top:16px}
+footer a{color:var(--ice)}
+</style>
+<section class="set">
+  <div>
+    <h2>場所</h2>
+    <div class="row">
+      <button type="button" id="geo">📍 現在地を使う</button>
+    </div>
+    <form class="row" id="sform" style="margin-top:8px">
+      <input type="search" id="q" placeholder="市区町村名で検索（例：札幌、軽井沢）" aria-label="地名を検索">
+      <button type="submit">検索</button>
+    </form>
+    <div class="res" id="res"></div>
+  </div>
+  <div>
+    <h2>知らせる気温</h2>
+    <div class="th"><input type="number" id="th" step="0.5" value="10" inputmode="decimal" class="num" aria-label="しきい値（℃）"><span>℃ 以下になりそうなら通知</span></div>
+  </div>
+  <div>
+    <h2>通知</h2>
+    <div class="row"><button type="button" class="pri" id="nbtn">通知をオンにする</button><button type="button" id="refresh">今すぐ確認</button></div>
+    <p class="note" id="nstate"></p>
+    <p class="note">ページを開いている間は30分ごとに確認します。ホーム画面に追加（インストール）すると、対応する端末（主にAndroidのChrome）では閉じていても数時間おきに確認します。通知は1晩につき1回です。</p>
+  </div>
+</section>
+
+<footer>気象データ：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。予報は目安です。設定はこの端末のブラウザにだけ保存されます。</footer>
+</div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const HOURS=[22,23,0,1,2,3,4,5];
+let cfg=LS.get('cfg',{lat:null,lon:null,name:'',th:10});
+let swReg=null;
+$('#th').value=cfg.th;
+
+async function getNight(lat,lon){
+  const u=`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&hourly=temperature_2m&current=temperature_2m&timezone=auto&past_days=1&forecast_days=3`;
+  const r=await fetch(u);
+  if(!r.ok) throw new Error('天気データを取得できませんでした');
+  const d=await r.json();
+  const [date,hm]=d.current.time.split('T');
+  const base=new Date(date+'T00:00:00Z');
+  if(+hm.slice(0,2)<5) base.setUTCDate(base.getUTCDate()-1);
+  const d0=base.toISOString().slice(0,10);
+  base.setUTCDate(base.getUTCDate()+1);
+  const d1=base.toISOString().slice(0,10);
+  const idx=new Map(d.hourly.time.map((t,i)=>[t,i]));
+  const pts=HOURS.map(h=>{const t=(h>=22?d0:d1)+'T'+String(h).padStart(2,'0')+':00';return {h,v:idx.has(t)?d.hourly.temperature_2m[idx.get(t)]:null}}).filter(p=>p.v!=null);
+  if(!pts.length) throw new Error('今夜の予報が見つかりませんでした');
+  return {pts,min:Math.min(...pts.map(p=>p.v)),night:d0};
+}
+
+function render(res){
+  const th=cfg.th, cold=res.min<=th;
+  $('#card').classList.toggle('cold',cold);
+  $('#tmin').textContent=res.min.toFixed(1);
+  $('#verdict').textContent=cold?`冷え込みます（${th}℃以下）`:`${th}℃以下にはならない見込み`;
+  const vals=res.pts.map(p=>p.v).concat(th);
+  const lo=Math.min(...vals)-2, hi=Math.max(...vals)+1, pct=v=>Math.max(4,(v-lo)/(hi-lo)*100);
+  $('#bars').innerHTML=res.pts.map(p=>`<div class="bar ${p.v<=th?'c':''}"><b class="num">${esc(p.v.toFixed(1))}</b><i style="height:calc(${pct(p.v)}% - 26px)"></i></div>`).join('')
+    +`<div class="thl" style="bottom:calc(${pct(th)}% * (180 - 26) / 180)"><span>${esc(th)}℃</span></div>`;
+  $('#hrs').innerHTML=res.pts.map(p=>`<span class="num">${p.h}時</span>`).join('');
+}
+
+async function notify(res){
+  if(res.min>cfg.th) return;
+  if(!('Notification' in window)||Notification.permission!=='granted') return;
+  const key=res.night+'|'+cfg.lat+','+cfg.lon;
+  if(LS.get('notified','')===key) return;
+  const title='今夜は冷え込みます';
+  const body=`${cfg.name||'設定地点'}：22時〜5時の最低気温 ${res.min.toFixed(1)}℃（${cfg.th}℃以下）`;
+  try{
+    if(swReg) await swReg.showNotification(title,{body,icon:'icon.svg',tag:'night-cold'});
+    else new Notification(title,{body,icon:'icon.svg'});
+    LS.set('notified',key);
+  }catch(e){}
+}
+
+async function check(){
+  if(cfg.lat==null) return;
+  $('#where').textContent=cfg.name||'選択した地点';
+  $('#msg').textContent='予報を確認中…';$('#msg').classList.remove('err');
+  try{
+    const res=await getNight(cfg.lat,cfg.lon);
+    render(res);
+    await notify(res);
+    const t=new Date();
+    $('#msg').textContent=`最終確認 ${t.getHours()}:${String(t.getMinutes()).padStart(2,'0')}`;
+  }catch(e){$('#msg').textContent=e.message||'通信エラー';$('#msg').classList.add('err')}
+}
+
+function save(){
+  LS.set('cfg',cfg);
+  if(swReg&&swReg.active) swReg.active.postMessage({type:'cfg',cfg});
+}
+
+function setPlace(lat,lon,name){cfg.lat=+(+lat).toFixed(4);cfg.lon=+(+lon).toFixed(4);cfg.name=name;save();$('#res').innerHTML='';check()}
+
+$('#geo').addEventListener('click',()=>{
+  if(!navigator.geolocation){$('#msg').textContent='この端末では現在地を取得できません';return}
+  $('#msg').textContent='現在地を取得中…';
+  navigator.geolocation.getCurrentPosition(p=>setPlace(p.coords.latitude,p.coords.longitude,'現在地'),
+    ()=>{$('#msg').textContent='現在地を取得できませんでした。地名で検索してください';$('#msg').classList.add('err')},{timeout:15000});
+});
+
+let found=[];
+$('#sform').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const q=$('#q').value.trim(); if(!q) return;
+  $('#res').innerHTML='<small>検索中…</small>';
+  try{
+    const r=await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=ja`);
+    const d=await r.json(); found=d.results||[];
+    $('#res').innerHTML=found.length?found.map((p,i)=>`<button type="button" data-i="${i}">${esc(p.name)} <small>${esc([p.admin1,p.country].filter(Boolean).join('・'))}</small></button>`).join(''):'<small>見つかりませんでした</small>';
+  }catch{$('#res').innerHTML='<small class="err">検索できませんでした</small>'}
+});
+$('#res').addEventListener('click',e=>{
+  const b=e.target.closest('button[data-i]'); if(!b) return;
+  const p=found[+b.dataset.i]; setPlace(p.latitude,p.longitude,p.name);
+});
+
+$('#th').addEventListener('change',()=>{
+  const v=parseFloat($('#th').value); if(isNaN(v)) return;
+  cfg.th=v; save(); LS.set('notified',''); check();
+});
+
+function nstate(){
+  const el=$('#nstate'), b=$('#nbtn');
+  if(!('Notification' in window)){el.textContent='このブラウザは通知に対応していません。iPhoneは「ホーム画面に追加」してから開くと使えます。';b.disabled=true;return}
+  const p=Notification.permission;
+  el.textContent=p==='granted'?'通知はオンです。':p==='denied'?'通知がブロックされています。ブラウザのサイト設定から許可してください。':'まだ通知はオフです。';
+  b.textContent=p==='granted'?'通知はオン':'通知をオンにする';b.disabled=p!=='default';
+}
+$('#nbtn').addEventListener('click',async()=>{
+  try{await Notification.requestPermission()}catch{}
+  nstate();
+  if(Notification.permission==='granted'){await periodic();check()}
+});
+$('#refresh').addEventListener('click',check);
+
+async function periodic(){
+  try{
+    if(!swReg||!('periodicSync' in swReg)) return;
+    const st=await navigator.permissions.query({name:'periodic-background-sync'});
+    if(st.state==='granted') await swReg.periodicSync.register('night-check',{minInterval:3*60*60*1000});
+  }catch(e){}
+}
+
+async function init(){
+  if('serviceWorker' in navigator){
+    try{
+      swReg=await navigator.serviceWorker.register('sw.js');
+      await navigator.serviceWorker.ready;
+      save(); await periodic();
+    }catch(e){swReg=null}
+  }
+  nstate(); check();
+  setInterval(check,30*60*1000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) check()});
+}
+init();
+}
+</script>
+</body>
+</html>
